@@ -1,0 +1,16 @@
+services:
+  payops-guardian:
+    build: .
+    container_name: yookassa-payops-guardian
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - PAYOPS_DB_PATH=/data/payops.db
+    volumes:
+      - payops_data:/data
+    restart: unless-stopped
+
+volumes:
+  payops_data:

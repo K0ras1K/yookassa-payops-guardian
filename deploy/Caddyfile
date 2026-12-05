@@ -1,0 +1,17 @@
+{
+    email ops@ticksly.ru
+}
+
+payops.harnessly.ru {
+    reverse_proxy payops-guardian:8080 {
+        flush_interval -1
+    }
+}
+
+http://payops.ticksly.eu {
+    redir https://payops.harnessly.ru{uri} permanent
+}
+
+payops.ticksly.eu {
+    redir https://payops.harnessly.ru{uri} permanent
+}

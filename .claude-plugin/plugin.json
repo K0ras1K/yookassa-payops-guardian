@@ -1,0 +1,5 @@
+{
+  "description": "Автономный ИИ-агент финансовых операций (возвраты, 54-ФЗ, Smart Dunning, CFO-бриф) с Policy Firewall поверх MCP ЮKassa",
+  "name": "yookassa-payops",
+  "version": "0.1.0"
+}

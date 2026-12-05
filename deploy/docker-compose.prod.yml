@@ -1,0 +1,34 @@
+services:
+  payops-guardian:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: yookassa-payops-guardian
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - ../.env
+    environment:
+      - PAYOPS_DB_PATH=/data/payops.db
+    volumes:
+      - payops_prod_data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: yookassa-payops-caddy
+    depends_on:
+      - payops-guardian
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  payops_prod_data:
+  caddy_data:
+  caddy_config:

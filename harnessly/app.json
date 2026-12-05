@@ -1,0 +1,43 @@
+{
+  "id": "yookassa.payops",
+  "name": "Операционист ЮKassa",
+  "description": "Автономный ИИ-агент финансовых операций (возвраты, 54-ФЗ, Smart Dunning, CFO-бриф) с Policy Firewall поверх MCP ЮKassa",
+  "version": "0.1.0",
+  "harnessly": ">=0.16.198",
+  "trust": "sandboxed",
+  "targets": [
+    "chat",
+    "pane",
+    "app"
+  ],
+  "activation": {
+    "on": [
+      "manual"
+    ],
+    "openView": "main"
+  },
+  "permissions": [
+    "chat.prompt",
+    "pane.open",
+    "storage",
+    "notices"
+  ],
+  "agent": {
+    "instructions": "instructions.md",
+    "skills": [
+      "payops-operator"
+    ],
+    "tools": {}
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Операционист ЮKassa",
+      "entry": "ui/index.html",
+      "targets": [
+        "pane",
+        "app"
+      ]
+    }
+  ]
+}

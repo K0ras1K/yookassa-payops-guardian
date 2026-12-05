@@ -1,0 +1,6 @@
+/* Фирменные шрифты ЮKassa (static.yoomoney.ru) */
+@font-face { font-family: 'Factor IO'; src: url('./fonts/factor-io-regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Factor IO'; src: url('./fonts/factor-io-medium.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Factor IO'; src: url('./fonts/factor-io-bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Martian Mono'; src: url('./fonts/martian-mono-regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Martian Mono'; src: url('./fonts/martian-mono-medium.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }

@@ -1,0 +1,21 @@
+{
+  "tools": [
+    {
+      "name": "payops_process_ticket",
+      "description": "Разобрать обращение покупателя через карантинный парсер и Policy Firewall",
+      "inputSchema": {
+        "type": "object",
+        "required": ["message"],
+        "properties": { "message": { "type": "string" } }
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"status\":\"PENDING_APPROVAL\",\"quarantine\":{\"injection_detected\":true},\"approval\":{\"amount_rub\":2250.0,\"risk_level\":\"critical\"}}"
+          }
+        ]
+      }
+    }
+  ]
+}
