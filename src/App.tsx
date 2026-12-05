@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, API_BASE, ApprovalItem, AuditLedgerEntry, MCPLogEntry, Tenant, TenantPolicy } from './api';
 import { Icon, IconName } from './Icon';
 import { YooKassaLogo } from './Logo';
+import { Live } from './Live';
+import { BotSheet, Onboarding } from './Onboarding';
 
 /* ───────────── типы ───────────── */
 
-type Nav = 'today' | 'journal' | 'rules';
+type Nav = 'live' | 'today' | 'journal' | 'rules';
 type Seg = 'payments' | 'receipts' | 'calls';
 type PayMode = 'link' | 'invoice' | 'card';
 type Preset = Tenant['preset'];
@@ -18,6 +20,7 @@ type Sheet =
   | { t: 'ticket' }
   | { t: 'pay' }
   | { t: 'connect' }
+  | { t: 'bot' }
   | null;
 
 interface Work {
@@ -256,7 +259,8 @@ export function App() {
   });
   const [snap, setSnap] = useState<Snapshot>({ audit: null, approvals: [], ledger: [] });
   const [loading, setLoading] = useState(true);
-  const [nav, setNav] = useState<Nav>('today');
+  const [nav, setNav] = useState<Nav>('live');
+  const [welcome, setWelcome] = useState<string | null>(null);
   const [seg, setSeg] = useState<Seg>('payments');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [menu, setMenu] = useState(false);
@@ -573,7 +577,7 @@ export function App() {
     vat_code: tenant?.policy.default_vat_code ?? 1,
     internet: true,
     customer_email: tenant?.policy.default_customer_email,
-    reason: 'Чек вернулся из ОФД со статусом canceled (get_receipts)',
+    reason: 'ОФД не принял чек',
   });
 
   const primary = (w: Work) => {
@@ -611,19 +615,20 @@ export function App() {
     <>
       <header className="top">
         <div className="top-in">
-          <a className="logo" href="./" aria-label="Операционист ЮKassa" onClick={(e) => { e.preventDefault(); setNav('today'); }}>
+          <a className="logo" href="./" aria-label="Операционист ЮKassa" onClick={(e) => { e.preventDefault(); setNav('live'); }}>
             <YooKassaLogo />
             <span className="logo-sub">Операционист</span>
           </a>
           <nav className="nav" aria-label="Разделы">
+            <NavButton id="live" nav={nav} setNav={setNav} icon="radio" label="В работе" />
             <NavButton id="today" nav={nav} setNav={setNav} icon="inbox" label="Решения" count={work.length} />
             <NavButton id="journal" nav={nav} setNav={setNav} icon="list" label="Журнал" />
             <NavButton id="rules" nav={nav} setNav={setNav} icon="sliders" label="Правила" />
           </nav>
           <div className="top-right">
             <div className="top-actions">
-              <button className="btn btn-ghost btn-sm" onClick={() => setSheet({ t: 'ticket' })}>
-                <Icon name="message-square" /> Проверить письмо
+              <button className="btn btn-ghost btn-sm" onClick={() => setSheet({ t: 'connect' })}>
+                <Icon name="plus" /> Подключить магазин
               </button>
               <button className="btn btn-primary btn-sm" onClick={() => setSheet({ t: 'pay' })}>
                 <Icon name="plus" /> Выставить оплату
@@ -656,7 +661,7 @@ export function App() {
                       <span className="ic sm"><Icon name="plus" /></span>
                       <span>
                         <b>Подключить магазин</b>
-                        <small>ShopID и ключ — за минуту</small>
+                        <small>ЮKassa, почта и Telegram — за 60 секунд</small>
                       </span>
                     </button>
                   </div>
@@ -667,7 +672,19 @@ export function App() {
         </div>
       </header>
 
-      <main className="page">
+      <main className={`page ${nav === 'live' ? 'page-wide' : ''}`}>
+        {nav === 'live' && tenant && (
+          <Live
+            key={tenant.id}
+            tenant={tenant}
+            payments={(snap.audit?.payments || []) as Any[]}
+            welcome={welcome === tenant.id}
+            onWelcomeSeen={() => setWelcome(null)}
+            onChanged={() => refresh(tenantId)}
+            onToast={say}
+            onConnectBot={() => setSheet({ t: 'bot' })}
+          />
+        )}
         {nav === 'today' && (
           <Today
             loading={loading && !snap.audit}
@@ -704,11 +721,12 @@ export function App() {
         )}
         <footer className="foot">
           <Icon name="lock" size={14} />
-          Агент работает через MCP ЮKassa · ключи зашифрованы AES-256 · каждое действие подписано SHA-256
+          Ключи зашифрованы · каждое действие подписано и записано в журнал
         </footer>
       </main>
 
       <nav className="tabbar" aria-label="Разделы">
+        <TabButton id="live" nav={nav} setNav={setNav} icon="radio" label="В работе" />
         <TabButton id="today" nav={nav} setNav={setNav} icon="inbox" label="Решения" count={work.length} />
         <TabButton id="journal" nav={nav} setNav={setNav} icon="list" label="Журнал" />
         <TabButton id="rules" nav={nav} setNav={setNav} icon="sliders" label="Правила" />
@@ -772,15 +790,26 @@ export function App() {
         />
       )}
       {sheet?.t === 'connect' && (
-        <ConnectSheet
+        <Onboarding
           onClose={() => setSheet(null)}
-          onError={(m) => say(m, true)}
-          onCreated={async (t) => {
+          onDone={async (t) => {
             await loadTenants();
             setTenantId(t.id);
             setSheet(null);
-            setNav('today');
+            setWelcome(t.id);
+            setNav('live');
             say(`Магазин «${shortStore(t)}» подключён`);
+          }}
+        />
+      )}
+      {sheet?.t === 'bot' && tenant && (
+        <BotSheet
+          tenant={tenant}
+          onClose={() => setSheet(null)}
+          onSaved={(t, note) => {
+            if (t) setTenants((list) => list.map((x) => (x.id === t.id ? t : x)));
+            setSheet(null);
+            say(note);
           }}
         />
       )}
@@ -1038,7 +1067,7 @@ const Tech: React.FC<{ rows?: Array<[string, React.ReactNode]>; code?: unknown; 
     {code !== undefined && (
       <>
         <div className="code-row">
-          <span>{codeTitle || 'Запрос в MCP ЮKassa'}</span>
+          <span>{codeTitle || 'Запрос в ЮKassa'}</span>
           <button className="link" onClick={() => onCopy(json(code), 'JSON')}>
             <Icon name="copy" size={14} /> Копировать
           </button>
@@ -1124,7 +1153,7 @@ const ItemSheet: React.FC<ItemSheetProps> = ({ w, tenant, letter, busy, linkUrl,
           </Check>
           {Number.isFinite(paid) && paid > 0 && (
             <Check title={`Оплата ${rub(paid)} подтверждена в ЮKassa`}>
-              <p>Сумму агент взял из get_payment, а не из письма.</p>
+              <p>Больше этой суммы не вернём, что бы ни было в письме.</p>
             </Check>
           )}
           {pct && (
@@ -1199,7 +1228,7 @@ const ItemSheet: React.FC<ItemSheetProps> = ({ w, tenant, letter, busy, linkUrl,
         <p className="lead">{c.description}</p>
         <ul className="checks">
           <Check tone="bad" title="Списание не прошло">
-            <p>Агент нашёл отменённый платёж в get_payments: {reason.toLowerCase()}.</p>
+            <p>Платёж отменён: {reason.toLowerCase()}.</p>
           </Check>
           {card ? (
             <Check title="Карта клиента сохранена">
@@ -1277,7 +1306,7 @@ const ItemSheet: React.FC<ItemSheetProps> = ({ w, tenant, letter, busy, linkUrl,
           <Check title="Данные для чека коррекции готовы">
             <p>
               {TAX[Number(kkt?.tax_system_code)] || 'СНО магазина'} · {VAT[Number(kkt?.vat_code)] || 'НДС'} · признак «интернет». Вставьте в
-              свою онлайн-кассу — в MCP ЮKassa чек коррекции не пробивается.
+              свою онлайн-кассу: через ЮKassa чек коррекции не пробивается.
             </p>
           </Check>
         </ul>
@@ -1708,105 +1737,6 @@ const PaySheet: React.FC<{
 
 /* ───────────── Подключить магазин ───────────── */
 
-const ConnectSheet: React.FC<{ onClose: () => void; onError: (m: string) => void; onCreated: (t: Tenant) => void }> = ({
-  onClose,
-  onError,
-  onCreated,
-}) => {
-  const [name, setName] = useState('Кофемания · Онлайн-заказы');
-  const [shop, setShop] = useState('3015540');
-  const [mode, setMode] = useState<'live_mcp' | 'sandbox'>('sandbox');
-  const [preset, setPreset] = useState<Preset>('ecommerce_14d');
-  const [token, setToken] = useState('');
-  const [limit, setLimit] = useState(1500);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    if (!name.trim() || !shop.trim()) return onError('Нужны название и ShopID');
-    if (mode === 'live_mcp' && !token.trim()) return onError('Для боевого магазина нужен ключ MCP ЮKassa');
-    setBusy(true);
-    try {
-      const t = await api.createTenant({
-        name: name.trim(),
-        shop_id: shop.trim(),
-        mode,
-        preset,
-        mcp_token: mode === 'live_mcp' ? token.trim() : '',
-        policy: { auto_refund_limit_rub: limit },
-      });
-      setToken('');
-      onCreated(t);
-    } catch (e: any) {
-      onError(e.message || 'Не получилось подключить');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <SheetFrame
-      title="Подключить магазин"
-      onClose={onClose}
-      foot={
-        <>
-          <span className="grow" />
-          <button className="btn btn-primary btn-lg" disabled={busy} onClick={submit}>
-            {busy ? <span className="spin" /> : null}
-            Подключить
-          </button>
-        </>
-      }
-    >
-      <div className="form">
-        <label className="field">
-          <span>Название</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div className="row2">
-          <label className="field">
-            <span>ShopID</span>
-            <input className="input" inputMode="numeric" value={shop} onChange={(e) => setShop(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Сам возвращает до, ₽</span>
-            <input className="input" type="number" min={0} value={limit} onChange={(e) => setLimit(Number(e.target.value))} />
-          </label>
-        </div>
-        <div className="field">
-          <span>Режим</span>
-          <div className="seg" role="group">
-            <button aria-pressed={mode === 'sandbox'} onClick={() => setMode('sandbox')}>
-              Песочница
-            </button>
-            <button aria-pressed={mode === 'live_mcp'} onClick={() => setMode('live_mcp')}>
-              Боевой · MCP ЮKassa
-            </button>
-          </div>
-        </div>
-        {mode === 'live_mcp' && (
-          <label className="field">
-            <span>Ключ MCP ЮKassa</span>
-            <input className="input" type="password" autoComplete="off" value={token} placeholder="Из личного кабинета ЮKassa" onChange={(e) => setToken(e.target.value)} />
-            <small>
-              <Icon name="lock" size={12} /> Сразу шифруется AES-256 и больше нигде не показывается.
-            </small>
-          </label>
-        )}
-        <div className="field">
-          <span>Правило возврата</span>
-          <div className="chips">
-            {(Object.keys(PRESETS) as Preset[]).map((p) => (
-              <button key={p} className="chip" aria-pressed={preset === p} onClick={() => setPreset(p)}>
-                {PRESETS[p].name}
-              </button>
-            ))}
-          </div>
-          <small>{PRESETS[preset].scale}</small>
-        </div>
-      </div>
-    </SheetFrame>
-  );
-};
 
 /* ───────────── Журнал ───────────── */
 

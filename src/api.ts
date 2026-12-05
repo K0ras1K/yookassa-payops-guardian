@@ -7,6 +7,27 @@ export interface TenantPolicy {
   tax_system_code: number;
   default_vat_code: number;
   default_customer_email: string;
+  support_email?: string;
+  telegram_chat_id?: string;
+  telegram_bot_username?: string;
+  morning_brief_time?: string;
+}
+
+export interface ChannelMessage {
+  id: string;
+  tenant_id: string;
+  channel: 'email' | 'telegram_owner' | 'agent_trace';
+  direction: 'inbound' | 'outbound' | 'system';
+  sender: string;
+  subject: string;
+  body: string;
+  approval_id?: string | null;
+  approval_hash?: string | null;
+  amount_rub?: number | null;
+  action_kind?: 'approval' | 'dunning' | 'morning_brief' | 'info' | null;
+  action_state: 'pending' | 'executed' | 'rejected' | 'info';
+  metadata: Record<string, any>;
+  created_at: string;
 }
 
 export interface Tenant {
@@ -100,7 +121,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface LiveBotStatus {
+  enabled: boolean;
+  bot_username: string;
+  bot_url: string;
+  client_bot_enabled?: boolean;
+  client_bot_username?: string;
+  client_bot_url?: string;
+  subscribers_count: number;
+}
+
 export const api = {
+  telegramBotStatus: () => request<LiveBotStatus>('/api/telegram/bot/status'),
   health: () => request<{ status: string; tenants: number; llm_configured: boolean; llm_model: string }>('/healthz'),
   listTenants: () => request<Tenant[]>('/api/tenants'),
   createTenant: (body: {
@@ -154,4 +186,46 @@ export const api = {
   }) => request<Record<string, any>>('/api/workbench/invoice', { method: 'POST', body: JSON.stringify(body) }),
   listLedger: (tenantId: string) => request<AuditLedgerEntry[]>(`/api/ledger?tenant_id=${encodeURIComponent(tenantId)}`),
   listMcpLogs: (tenantId: string) => request<MCPLogEntry[]>(`/api/mcp/logs?tenant_id=${encodeURIComponent(tenantId)}`),
+  probeMcp: (body: { mcp_url?: string; mcp_token: string }) =>
+    request<{ ok: boolean; count: number; tools: string[]; error?: string }>('/api/onboarding/probe-mcp', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listChannelMessages: (tenantId: string, channel?: string) =>
+    request<ChannelMessage[]>(
+      `/api/channels/messages?tenant_id=${encodeURIComponent(tenantId)}${channel ? `&channel=${encodeURIComponent(channel)}` : ''}`
+    ),
+  sendChannelInbound: (body: {
+    tenant_id: string;
+    channel?: string;
+    sender_name: string;
+    sender_email: string;
+    subject: string;
+    body: string;
+    payment_id?: string;
+    days_until_event?: number;
+    days_since_purchase?: number;
+  }) => request<Record<string, any>>('/api/channels/inbound', { method: 'POST', body: JSON.stringify(body) }),
+  telegramAction: (body: {
+    tenant_id: string;
+    action: 'approve' | 'reject' | 'dunning_retry';
+    approval_id?: string;
+    approval_hash?: string;
+    payment_method_id?: string;
+    amount_rub?: number;
+    description?: string;
+    customer_email?: string;
+  }) => request<Record<string, any>>('/api/channels/telegram/action', { method: 'POST', body: JSON.stringify(body) }),
+  runMorningBrief: (tenantId: string) =>
+    request<Record<string, any>>(`/api/channels/routine/morning/${encodeURIComponent(tenantId)}`, {
+      method: 'POST',
+    }),
+  configureChannels: (body: {
+    tenant_id: string;
+    bot_token?: string;
+    chat_id?: string;
+    support_email?: string;
+    morning_brief_time?: string;
+    send_test?: boolean;
+  }) => request<Record<string, any>>('/api/channels/telegram/config', { method: 'POST', body: JSON.stringify(body) }),
 };

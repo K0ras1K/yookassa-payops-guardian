@@ -13,14 +13,21 @@ from pydantic import BaseModel
 
 from app.agent.llm import LLMClient
 from app.agent.orchestrator import PayOpsOrchestrator
+from app.channels import ChannelEngine, probe_yookassa_mcp
+from app.client_bot import PayOpsClientSupportBot
 from app.config import settings
 from app.db import Database
 from app.mcp.client import YooKassaMCPGateway
 from app.mcp.server_proxy import handle_mcp_rpc
+from app.telegram_bot import PayOpsTelegramBot
 from app.models import (
     AutopaymentRequest,
+    ChannelInboundRequest,
+    MCPProbeRequest,
     SandboxInvoiceCreate,
     SandboxPaymentCreate,
+    TelegramActionRequest,
+    TelegramConfigRequest,
     TenantCreate,
     TenantPolicy,
     TicketRequest,
@@ -46,6 +53,9 @@ def create_app(db_path: str | None = None, default_mcp_token: str | None = None)
     mcp_gateway = YooKassaMCPGateway(db)
     llm = LLMClient()
     orchestrator = PayOpsOrchestrator(db, mcp_gateway, llm)
+    channels = ChannelEngine(db, orchestrator)
+    telegram_bot = PayOpsTelegramBot(db, orchestrator, channels)
+    client_bot = PayOpsClientSupportBot(db, channels)
 
     app = FastAPI(
         title="Операционист ЮKassa (PayOps Guardian)",
@@ -65,6 +75,9 @@ def create_app(db_path: str | None = None, default_mcp_token: str | None = None)
     app.state.db = db
     app.state.mcp = mcp_gateway
     app.state.orchestrator = orchestrator
+    app.state.channels = channels
+    app.state.telegram_bot = telegram_bot
+    app.state.client_bot = client_bot
 
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:
@@ -144,6 +157,8 @@ def create_app(db_path: str | None = None, default_mcp_token: str | None = None)
                 expected_hash=body.approval_hash,
                 decided_by=body.decided_by,
             )
+            db.update_channel_action_state(approval_id, "executed" if body.approve else "rejected")
+            await channels.notify_client_decision(approval_id, body.approve, res.amount_rub)
             return res.model_dump(mode="json")
         except PermissionError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
@@ -182,6 +197,105 @@ def create_app(db_path: str | None = None, default_mcp_token: str | None = None)
             return await orchestrator.create_test_invoice(body)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc))
+
+    # --- Live Channels: Email Inbound, Agent Trace, Telegram Owner 1-Click, Morning Routine & 60s Onboarding Probe ---
+    @app.post("/api/onboarding/probe-mcp")
+    async def onboarding_probe_mcp(body: MCPProbeRequest) -> dict[str, Any]:
+        return await probe_yookassa_mcp(body.mcp_url, body.mcp_token)
+
+    @app.get("/api/channels/messages")
+    async def list_channel_messages(
+        tenant_id: str, channel: str | None = None, limit: int = 80
+    ) -> list[dict[str, Any]]:
+        return [m.model_dump(mode="json") for m in db.list_channel_messages(tenant_id, channel=channel, limit=limit)]
+
+    @app.post("/api/channels/inbound")
+    async def channel_inbound(body: ChannelInboundRequest) -> dict[str, Any]:
+        try:
+            return await channels.process_inbound(body)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+
+    @app.post("/api/channels/telegram/action")
+    async def channel_telegram_action(body: TelegramActionRequest) -> dict[str, Any]:
+        try:
+            return await channels.execute_telegram_action(body)
+        except PermissionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+
+    @app.post("/api/channels/routine/morning/{tenant_id}")
+    async def channel_morning_routine(tenant_id: str) -> dict[str, Any]:
+        try:
+            return await channels.run_morning_brief(tenant_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+
+    @app.post("/api/channels/telegram/config")
+    async def channel_telegram_config(body: TelegramConfigRequest) -> dict[str, Any]:
+        try:
+            return await channels.configure_channels(body)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/channels/telegram/webhook/{tenant_id}")
+    async def channel_telegram_webhook(tenant_id: str, request: Request) -> dict[str, Any]:
+        payload = await request.json()
+        cb = payload.get("callback_query") or {}
+        data = str(cb.get("data") or "")
+        if ":" in data:
+            prefix, approval_id = data.split(":", 1)
+            if prefix in ("ok", "no"):
+                res = await channels.execute_telegram_action(
+                    TelegramActionRequest(
+                        tenant_id=tenant_id,
+                        action="approve" if prefix == "ok" else "reject",
+                        approval_id=approval_id,
+                    )
+                )
+                return {"ok": True, "handled": True, "result": res}
+        return {"ok": True, "handled": False}
+
+    @app.get("/api/telegram/bot/status")
+    async def telegram_bot_status() -> dict[str, Any]:
+        uname = settings.telegram_bot_username.lstrip("@").strip()
+        cuname = settings.client_bot_username.lstrip("@").strip()
+        return {
+            "enabled": bool(settings.telegram_bot_token.strip()),
+            "bot_username": f"@{uname}" if uname else "",
+            "bot_url": f"https://t.me/{uname}" if uname else "",
+            "client_bot_enabled": bool(settings.client_bot_token.strip()),
+            "client_bot_username": f"@{cuname}" if cuname else "",
+            "client_bot_url": f"https://t.me/{cuname}" if cuname else "",
+            "subscribers_count": len(db.list_telegram_subscribers()),
+        }
+
+    @app.post("/api/telegram/bot/webhook")
+    async def telegram_bot_webhook(request: Request) -> dict[str, Any]:
+        secret = settings.telegram_webhook_secret.strip()
+        if secret:
+            got = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+            if got != secret:
+                raise HTTPException(status_code=403, detail="Invalid webhook secret")
+        update = await request.json()
+        return await telegram_bot.handle_update(update)
+
+    @app.post("/api/telegram/client-bot/webhook")
+    async def telegram_client_bot_webhook(request: Request) -> dict[str, Any]:
+        secret = settings.client_webhook_secret.strip()
+        if secret:
+            got = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+            if got != secret:
+                raise HTTPException(status_code=403, detail="Invalid webhook secret")
+        update = await request.json()
+        return await client_bot.handle_update(update)
 
     # --- Observability: Immutable Audit Ledger & Live MCP Inspector ---
     @app.get("/api/ledger")

@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     payops_db_path: str = "./payops.db"
     payops_host: str = "0.0.0.0"
     payops_port: int = 8080
+    payops_public_url: str = "https://payops.harnessly.ru"
+
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    telegram_webhook_secret: str = ""
+
+    client_bot_token: str = ""
+    client_bot_username: str = ""
+    client_webhook_secret: str = ""
 
 
 settings = Settings()

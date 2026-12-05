@@ -41,6 +41,10 @@ class TenantPolicy(BaseModel):
     tax_system_code: int = Field(default=2, ge=1, le=6)
     default_vat_code: int = Field(default=1, ge=1, le=12)
     default_customer_email: str = "buyer@example.com"
+    support_email: str = "support@shop.ru"
+    telegram_chat_id: str = ""
+    telegram_bot_username: str = "@PayOpsGuardianBot"
+    morning_brief_time: str = "09:00"
 
 
 class TenantCreate(BaseModel):
@@ -172,3 +176,57 @@ class AutopaymentRequest(BaseModel):
     description: str = Field(min_length=2, max_length=128)
     customer_email: str = "buyer@example.com"
     reason: str = "Smart Dunning retry"
+
+
+class ChannelMessage(BaseModel):
+    id: str
+    tenant_id: str
+    channel: str  # email | telegram_owner | agent_trace
+    direction: str  # inbound | outbound | system
+    sender: str
+    subject: str = ""
+    body: str
+    approval_id: str | None = None
+    approval_hash: str | None = None
+    amount_rub: float | None = None
+    action_kind: str | None = None  # approval | dunning | morning_brief | info
+    action_state: str = "info"  # pending | executed | rejected | info
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+
+
+class ChannelInboundRequest(BaseModel):
+    tenant_id: str
+    channel: str = "email"
+    sender_name: str = "Покупатель"
+    sender_email: str = "buyer@example.com"
+    subject: str = "Обращение по заказу"
+    body: str = Field(min_length=3, max_length=4000)
+    payment_id: str | None = None
+    days_until_event: int | None = None
+    days_since_purchase: int | None = None
+
+
+class TelegramActionRequest(BaseModel):
+    tenant_id: str
+    action: str  # approve | reject | dunning_retry
+    approval_id: str | None = None
+    approval_hash: str | None = None
+    payment_method_id: str | None = None
+    amount_rub: float | None = None
+    description: str | None = None
+    customer_email: str | None = None
+
+
+class TelegramConfigRequest(BaseModel):
+    tenant_id: str
+    bot_token: str = ""
+    chat_id: str = ""
+    support_email: str = ""
+    morning_brief_time: str = "09:00"
+    send_test: bool = False
+
+
+class MCPProbeRequest(BaseModel):
+    mcp_url: str = "https://mcp.yookassa.ru/hackathon"
+    mcp_token: str = Field(min_length=4, max_length=512)
